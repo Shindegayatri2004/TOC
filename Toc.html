@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Password Validator Using DFA</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            border-radius: 10px;
+            padding: 30px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #555;
+        }
+        input[type="password"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        input[type="password"]:focus {
+            border-color: #4a90e2;
+            outline: none;
+        }
+        .requirements {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-radius: 5px;
+        }
+        .requirement {
+            margin: 8px 0;
+            display: flex;
+            align-items: center;
+        }
+        .requirement .icon {
+            margin-right: 10px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+        }
+        .valid {
+            color: #2ecc71;
+        }
+        .invalid {
+            color: #e74c3c;
+        }
+        .valid .icon {
+            background-color: #2ecc71;
+            color: white;
+        }
+        .invalid .icon {
+            background-color: #e74c3c;
+            color: white;
+        }
+        .strength-meter {
+            height: 10px;
+            background-color: #eee;
+            border-radius: 5px;
+            margin: 20px 0;
+            overflow: hidden;
+        }
+        .strength-fill {
+            height: 100%;
+            width: 0%;
+            transition: width 0.3s, background-color 0.3s;
+        }
+        .result {
+            padding: 15px;
+            border-radius: 5px;
+            text-align: center;
+            font-weight: bold;
+            margin-top: 20px;
+            display: none;
+        }
+        .success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .dfa-visualization {
+            margin-top: 30px;
+            padding: 15px;
+            background-color: #f0f8ff;
+            border-radius: 5px;
+            border: 1px solid #d0e7ff;
+        }
+        .state {
+            display: inline-block;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 40px;
+            margin: 0 10px;
+            font-weight: bold;
+            border: 2px solid #333;
+        }
+        .current-state {
+            background-color: #4a90e2;
+            color: white;
+        }
+        .accept-state {
+            background-color: #2ecc71;
+            color: white;
+        }
+        .reject-state {
+            background-color: #e74c3c;
+            color: white;
+        }
+        .transition {
+            margin: 10px 0;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Password Validator Using DFA</h1>
+        
+        <div class="input-group">
+            <label for="password">Enter Password:</label>
+            <input type="password" id="password" placeholder="Type your password here">
+        </div>
+        
+        <div class="requirements">
+            <h3>Password Requirements:</h3>
+            <div class="requirement">
+                <span class="icon">1</span>
+                <span id="req-length">At least 8 characters long</span>
+            </div>
+            <div class="requirement">
+                <span class="icon">2</span>
+                <span id="req-upper">Contains at least one uppercase letter</span>
+            </div>
+            <div class="requirement">
+                <span class="icon">3</span>
+                <span id="req-lower">Contains at least one lowercase letter</span>
+            </div>
+            <div class="requirement">
+                <span class="icon">4</span>
+                <span id="req-digit">Contains at least one digit</span>
+            </div>
+            <div class="requirement">
+                <span class="icon">5</span>
+                <span id="req-special">No spaces or special characters</span>
+            </div>
+        </div>
+        
+        <div class="strength-meter">
+            <div class="strength-fill" id="strength-fill"></div>
+        </div>
+        
+        <div class="result" id="result"></div>
+        
+        <div class="dfa-visualization">
+            <h3>DFA State Visualization</h3>
+            <div id="dfa-states"></div>
+            <div class="transition" id="transition-info"></div>
+        </div>
+    </div>
+
+    <script>
+        // DFA Implementation
+        class PasswordDFA {
+            constructor() {
+                // States represent which requirements have been met
+                // Each state is a bitmask:
+                // bit 0: length >= 8
+                // bit 1: has uppercase
+                // bit 2: has lowercase
+                // bit 3: has digit
+                // bit 4: no invalid characters
+                
+                // The accepting state is when all bits are set (state 31)
+                this.acceptState = 31; // binary: 11111
+                
+                // Start state (none of the requirements met yet)
+                this.currentState = 0;
+                
+                // Track the current character position
+                this.position = 0;
+            }
+            
+            // Reset the DFA for a new password
+            reset() {
+                this.currentState = 0;
+                this.position = 0;
+            }
+            
+            // Process a single character
+            processChar(char) {
+                this.position++;
+                
+                // Check character type
+                let charType = this.getClass(char);
+                
+                // Update state based on character type and position
+                let newState = this.currentState;
+                
+                // Check if we have at least 8 characters
+                if (this.position >= 8) {
+                    newState |= 1; // Set bit 0
+                }
+                
+                // Check for uppercase letter
+                if (charType === 'upper') {
+                    newState |= 2; // Set bit 1
+                }
+                
+                // Check for lowercase letter
+                if (charType === 'lower') {
+                    newState |= 4; // Set bit 2
+                }
+                
+                // Check for digit
+                if (charType === 'digit') {
+                    newState |= 8; // Set bit 3
+                }
+                
+                // Check for invalid characters
+                if (charType === 'invalid') {
+                    newState = -1; // Invalid state (reject)
+                } else {
+                    newState |= 16; // Set bit 4 (valid character so far)
+                }
+                
+                this.currentState = newState;
+                return newState;
+            }
+            
+            // Classify a character
+            getClass(char) {
+                if (char >= 'A' && char <= 'Z') return 'upper';
+                if (char >= 'a' && char <= 'z') return 'lower';
+                if (char >= '0' && char <= '9') return 'digit';
+                if (char === ' ') return 'invalid';
+                // Allow only alphanumeric characters
+                if (/^[a-zA-Z0-9]$/.test(char)) return 'valid';
+                return 'invalid';
+            }
+            
+            // Check if the current state is accepting
+            isAccepting() {
+                return this.currentState === this.acceptState;
+            }
+            
+            // Check if the DFA is in a reject state
+            isRejecting() {
+                return this.currentState === -1;
+            }
+            
+            // Get the current state as a readable string
+            getStateDescription() {
+                if (this.currentState === -1) return "Reject (invalid character)";
+                
+                let desc = "State: ";
+                if (this.currentState & 1) desc += "Length OK, ";
+                else desc += "Length < 8, ";
+                
+                if (this.currentState & 2) desc += "Has Uppercase, ";
+                else desc += "No Uppercase, ";
+                
+                if (this.currentState & 4) desc += "Has Lowercase, ";
+                else desc += "No Lowercase, ";
+                
+                if (this.currentState & 8) desc += "Has Digit, ";
+                else desc += "No Digit, ";
+                
+                if (this.currentState & 16) desc += "Valid Chars";
+                else desc += "Invalid Chars";
+                
+                return desc;
+            }
+        }
+
+        // DOM elements
+        const passwordInput = document.getElementById('password');
+        const resultDiv = document.getElementById('result');
+        const strengthFill = document.getElementById('strength-fill');
+        const dfaStatesDiv = document.getElementById('dfa-states');
+        const transitionInfo = document.getElementById('transition-info');
+        
+        // Requirement elements
+        const reqLength = document.getElementById('req-length');
+        const reqUpper = document.getElementById('req-upper');
+        const reqLower = document.getElementById('req-lower');
+        const reqDigit = document.getElementById('req-digit');
+        const reqSpecial = document.getElementById('req-special');
+        
+        // Create DFA instance
+        const dfa = new PasswordDFA();
+        
+        // Event listener for password input
+        passwordInput.addEventListener('input', function() {
+            validatePassword(this.value);
+        });
+        
+        // Password validation function
+        function validatePassword(password) {
+            // Reset DFA
+            dfa.reset();
+            
+            // Process each character
+            for (let i = 0; i < password.length; i++) {
+                dfa.processChar(password[i]);
+                
+                // If we're in a reject state, stop processing
+                if (dfa.isRejecting()) {
+                    break;
+                }
+            }
+            
+            // Update UI based on DFA state
+            updateUI(password, dfa.currentState);
+        }
+        
+        // Update the UI based on DFA state
+        function updateUI(password, state) {
+            // Update requirement indicators
+            updateRequirement(reqLength, state & 1, password.length >= 8);
+            updateRequirement(reqUpper, state & 2, /[A-Z]/.test(password));
+            updateRequirement(reqLower, state & 4, /[a-z]/.test(password));
+            updateRequirement(reqDigit, state & 8, /\d/.test(password));
+            updateRequirement(reqSpecial, state & 16, !/[^a-zA-Z0-9]/.test(password));
+            
+            // Update strength meter
+            updateStrengthMeter(state);
+            
+            // Update result message
+            updateResult(state, password);
+            
+            // Update DFA visualization
+            updateDFAVisualization(state, password);
+        }
+        
+        // Update a requirement indicator
+        function updateRequirement(element, stateBit, regexTest) {
+            if (stateBit && regexTest) {
+                element.parentElement.classList.remove('invalid');
+                element.parentElement.classList.add('valid');
+            } else {
+                element.parentElement.classList.remove('valid');
+                element.parentElement.classList.add('invalid');
+            }
+        }
+        
+        // Update the strength meter
+        function updateStrengthMeter(state) {
+            if (state === -1) {
+                strengthFill.style.width = '0%';
+                strengthFill.style.backgroundColor = '#e74c3c';
+                return;
+            }
+            
+            // Count how many requirements are met
+            let metCount = 0;
+            if (state & 1) metCount++;
+            if (state & 2) metCount++;
+            if (state & 4) metCount++;
+            if (state & 8) metCount++;
+            if (state & 16) metCount++;
+            
+            // Calculate percentage and color
+            let percentage = (metCount / 5) * 100;
+            strengthFill.style.width = percentage + '%';
+            
+            if (percentage <= 40) {
+                strengthFill.style.backgroundColor = '#e74c3c'; // Red
+            } else if (percentage <= 80) {
+                strengthFill.style.backgroundColor = '#f39c12'; // Orange
+            } else {
+                strengthFill.style.backgroundColor = '#2ecc71'; // Green
+            }
+        }
+        
+        // Update the result message
+        function updateResult(state, password) {
+            resultDiv.style.display = 'block';
+            
+            if (state === dfa.acceptState) {
+                resultDiv.className = 'result success';
+                resultDiv.textContent = '✓ Strong password! All requirements met.';
+            } else if (state === -1) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = '✗ Password contains invalid characters (spaces or special characters).';
+            } else {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = '✗ Password does not meet all requirements.';
+            }
+        }
+        
+        // Update DFA visualization
+        function updateDFAVisualization(state, password) {
+            // Clear previous visualization
+            dfaStatesDiv.innerHTML = '';
+            transitionInfo.textContent = '';
+            
+            // Create state visualization
+            const stateDiv = document.createElement('div');
+            stateDiv.className = 'state';
+            
+            if (state === -1) {
+                stateDiv.className += ' reject-state';
+                stateDiv.textContent = 'R';
+                transitionInfo.textContent = `Current state: Reject (invalid character detected)`;
+            } else if (state === dfa.acceptState) {
+                stateDiv.className += ' accept-state';
+                stateDiv.textContent = 'A';
+                transitionInfo.textContent = `Current state: Accept (all requirements met)`;
+            } else {
+                stateDiv.className += ' current-state';
+                stateDiv.textContent = 'S' + state;
+                transitionInfo.textContent = `Current state: ${dfa.getStateDescription()}`;
+            }
+            
+            dfaStatesDiv.appendChild(stateDiv);
+        }
+        
+        // Initialize with empty password
+        validatePassword('');
+    </script>
+</body>
+</html>
